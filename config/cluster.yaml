@@ -1,0 +1,46 @@
+cluster:
+  name: "agenx-cluster"
+  master_ip: "127.0.0.1"
+  master_port: 8080
+  heartbeat_interval: 5
+
+node:
+  hostname: "localhost"
+  ip: "127.0.0.1"
+  port: 9090
+  max_tasks: 10
+  labels:
+    region: "asia"
+    tier: "edge"
+
+autoscaling:
+  enabled: true
+  min_nodes: 1
+  max_nodes: 10
+  cpu_threshold: 70.0
+  memory_threshold: 80.0
+  scale_up_cooldown: 60
+  scale_down_cooldown: 120
+  check_interval: 10
+
+fault_tolerance:
+  enabled: true
+  strategy: "migrate"
+  health_check_interval: 3
+
+scheduler:
+  strategy: "round_robin"
+  task_timeout: 3600
+
+websocket:
+  enabled: true
+  port: 8081
+
+shared_memory:
+  enabled: true
+  name: "agenx_shm"
+  size: 104857600
+
+logging:
+  level: "info"
+  output: "/var/log/agenx.log"

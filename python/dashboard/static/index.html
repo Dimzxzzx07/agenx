@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGENX Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
+</head>
+<body>
+    <div id="app">
+        <nav class="navbar">
+            <div class="nav-brand"><span class="logo">AGENX</span><span class="version">v1.0.0</span></div>
+            <div class="nav-links">
+                <a href="#" class="active" data-view="dashboard">Dashboard</a>
+                <a href="#" data-view="topology">Topology</a>
+                <a href="#" data-view="nodes">Nodes</a>
+                <a href="#" data-view="jobs">Jobs</a>
+                <a href="#" data-view="terminal">Terminal</a>
+                <a href="#" data-view="logs">Logs</a>
+            </div>
+            <div class="nav-user"><span id="user-name">admin</span><button id="logout-btn" class="btn-logout">Logout</button></div>
+        </nav>
+        <div class="main-content">
+            <div id="view-dashboard" class="view active">
+                <div class="stats-grid">
+                    <div class="stat-card"><h3>Nodes</h3><div class="stat-value" id="stat-nodes">3</div><div class="stat-sub">2 online, 1 degraded</div></div>
+                    <div class="stat-card"><h3>Tasks</h3><div class="stat-value" id="stat-tasks">12</div><div class="stat-sub">3 queued, 9 running</div></div>
+                    <div class="stat-card"><h3>CPU</h3><div class="stat-value" id="stat-cpu">34.2%</div><div class="stat-sub">avg across cluster</div></div>
+                    <div class="stat-card"><h3>Memory</h3><div class="stat-value" id="stat-memory">46.9%</div><div class="stat-sub">avg across cluster</div></div>
+                </div>
+                <div class="charts-row">
+                    <div class="chart-container"><h3>Node Health Heatmap</h3><div id="heatmap"></div></div>
+                    <div class="chart-container"><h3>Cluster Topology</h3><div id="topology"></div></div>
+                </div>
+                <div class="events-panel"><h3>Live Events</h3><div id="event-stream" class="event-stream"></div></div>
+            </div>
+            <div id="view-topology" class="view"><div id="topology-full" style="width:100%;height:600px;"></div></div>
+            <div id="view-nodes" class="view"><table class="node-table"><thead><tr><th>Node ID</th><th>Status</th><th>CPU</th><th>Memory</th><th>Tasks</th><th>Labels</th></tr></thead><tbody id="node-table-body"></tbody></table></div>
+            <div id="view-jobs" class="view">
+                <div class="job-controls"><button id="submit-job-btn" class="btn-primary">Submit Job</button><select id="job-filter"><option value="all">All</option><option value="queued">Queued</option><option value="running">Running</option><option value="completed">Completed</option><option value="failed">Failed</option></select></div>
+                <table class="job-table"><thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Node</th><th>Created</th><th>Actions</th></tr></thead><tbody id="job-table-body"></tbody></table>
+            </div>
+            <div id="view-terminal" class="view"><div id="terminal-container" style="height:500px;"></div><div class="terminal-input-row"><input type="text" id="terminal-input" placeholder="Enter command..." class="terminal-input"><button id="terminal-send" class="btn-primary">Send</button></div></div>
+            <div id="view-logs" class="view">
+                <div class="log-controls"><select id="log-level"><option value="ALL">ALL</option><option value="INFO">INFO</option><option value="WARN">WARN</option><option value="ERROR">ERROR</option></select><label><input type="checkbox" id="auto-scroll" checked> Auto-scroll</label><button id="clear-logs" class="btn-secondary">Clear</button></div>
+                <div id="log-container" class="log-container"></div>
+            </div>
+        </div>
+    </div>
+    <script src="/static/js/dashboard.js"></script>
+    <script src="/static/js/topology.js"></script>
+    <script src="/static/js/heatmap.js"></script>
+    <script src="/static/js/terminal.js"></script>
+    <script src="/static/js/logs.js"></script>
+</body>
+</html>

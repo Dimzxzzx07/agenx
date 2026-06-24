@@ -43,7 +43,7 @@ public:
 private:
     ClusterManager* cluster_{nullptr};
     Metrics currentMetrics_;
-    std::mutex metricsMutex_;
+    mutable std::mutex metricsMutex_;
     std::chrono::system_clock::time_point lastCollectTime_;
     
     std::unordered_map<std::string, double> cpuHistory_;

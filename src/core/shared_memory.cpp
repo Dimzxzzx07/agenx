@@ -67,7 +67,7 @@ bool SharedMemory::write(const std::string& key, const void* data, size_t size) 
         return false;
     }
     
-    size_t* sizePtr = static_cast<size_t*>(static_cast<char*>(shmPtr_) + currentOffset_);
+    size_t* sizePtr = reinterpret_cast<size_t*>(static_cast<char*>(shmPtr_) + currentOffset_);
     *sizePtr = size;
     currentOffset_ += sizeof(size_t);
     
@@ -91,7 +91,7 @@ bool SharedMemory::read(const std::string& key, void* data, size_t size) {
     }
     
     size_t offset = it->second;
-    size_t* sizePtr = static_cast<size_t*>(static_cast<char*>(shmPtr_) + offset - sizeof(size_t));
+    size_t* sizePtr = reinterpret_cast<size_t*>(static_cast<char*>(shmPtr_) + offset - sizeof(size_t));
     if (*sizePtr != size) {
         return false;
     }

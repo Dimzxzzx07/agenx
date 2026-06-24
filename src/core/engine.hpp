@@ -60,7 +60,7 @@ private:
     std::unique_ptr<FaultTolerance> faultTolerance_;
     std::unique_ptr<EventBus> eventBus_;
     std::atomic<bool> running_{false};
-    std::mutex engineMutex_;
+    mutable std::mutex engineMutex_;
     std::thread monitorThread_;
     
     void monitorLoop();

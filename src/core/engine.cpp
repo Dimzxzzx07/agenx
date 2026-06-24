@@ -1,260 +1,192 @@
-#include "cluster.hpp"
+#include "engine.hpp"
+#include <fstream>
 #include <yaml-cpp/yaml.h>
 #include <chrono>
-#include <random>
 #include <iostream>
-#include <curl/curl.h>
 
 namespace agenx {
 
-bool ClusterManager::loadConfig(const YAML::Node& config) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    masterIp_ = config["cluster"]["master_ip"].as<std::string>("127.0.0.1");
-    masterPort_ = config["cluster"]["master_port"].as<int>(8080);
-    heartbeatInterval_ = config["cluster"]["heartbeat_interval"].as<int>(5);
-    
-    running_ = true;
-    heartbeatThread_ = std::thread(&ClusterManager::heartbeatLoop, this);
-    
-    Worker self;
-    self.id = "node_" + std::to_string(std::random_device{}());
-    self.hostname = config["node"]["hostname"].as<std::string>("localhost");
-    self.ip = config["node"]["ip"].as<std::string>("127.0.0.1");
-    self.port = config["node"]["port"].as<int>(9090);
-    self.status = WorkerStatus::ONLINE;
-    self.maxTasks = config["node"]["max_tasks"].as<int>(10);
-    self.joinedAt = std::chrono::system_clock::now();
-    self.lastHeartbeat = self.joinedAt;
-    
-    if (config["node"]["labels"]) {
-        for (const auto& label : config["node"]["labels"]) {
-            self.labels[label.first.as<std::string>()] = label.second.as<std::string>();
-        }
-    }
-    
-    workers_[self.id] = self;
-    
-    return true;
+Engine& Engine::getInstance() {
+    static Engine instance;
+    return instance;
 }
 
-void ClusterManager::shutdown() {
+bool Engine::initialize(const std::string& configPath) {
+    std::lock_guard<std::mutex> lock(engineMutex_);
+    
+    if (running_) {
+        return true;
+    }
+    
+    try {
+        YAML::Node config = YAML::LoadFile(configPath);
+        
+        cluster_ = std::make_unique<ClusterManager>();
+        cluster_->loadConfig(config);
+        
+        shm_ = std::make_unique<SharedMemory>();
+        shm_->initialize("agenx_shm", 1024 * 1024 * 100);
+        
+        ws_ = std::make_unique<WebSocketServer>();
+        ws_->initialize(config["websocket"]["port"].as<int>(8081));
+        
+        metrics_ = std::make_unique<MetricsCollector>();
+        metrics_->initialize(cluster_.get());
+        
+        scheduler_ = std::make_unique<Scheduler>();
+        scheduler_->initialize(cluster_.get(), shm_.get());
+        
+        eventBus_ = std::make_unique<EventBus>();
+        eventBus_->initialize();
+        
+        autoScaler_ = std::make_unique<AutoScaler>();
+        autoScaler_->initialize(cluster_.get(), eventBus_.get());
+        
+        faultTolerance_ = std::make_unique<FaultTolerance>();
+        faultTolerance_->initialize(cluster_.get(), scheduler_.get(), eventBus_.get());
+        
+        running_ = true;
+        monitorThread_ = std::thread(&Engine::monitorLoop, this);
+        
+        eventBus_->publish(Event{
+            EventType::SYSTEM_START,
+            "system",
+            "Engine initialized successfully",
+            std::chrono::system_clock::now()
+        });
+        
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "Failed to initialize engine: " << e.what() << std::endl;
+        return false;
+    }
+}
+
+void Engine::shutdown() {
+    std::lock_guard<std::mutex> lock(engineMutex_);
+    
+    if (!running_) return;
+    
     running_ = false;
-    if (heartbeatThread_.joinable()) {
-        heartbeatThread_.join();
-    }
-}
-
-bool ClusterManager::registerNode(const Worker& worker) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    if (workers_.find(worker.id) != workers_.end()) {
-        return false;
+    if (monitorThread_.joinable()) {
+        monitorThread_.join();
     }
     
-    workers_[worker.id] = worker;
-    return true;
+    eventBus_->publish(Event{
+        EventType::SYSTEM_STOP,
+        "system",
+        "Engine shutting down",
+        std::chrono::system_clock::now()
+    });
+    
+    ws_->shutdown();
+    shm_->cleanup();
+    scheduler_->shutdown();
+    autoScaler_->shutdown();
+    faultTolerance_->shutdown();
+    eventBus_->shutdown();
 }
 
-bool ClusterManager::unregisterNode(const std::string& nodeId) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it == workers_.end()) {
-        return false;
-    }
-    
-    it->second.status = WorkerStatus::OFFLINE;
-    workers_.erase(it);
-    return true;
+bool Engine::submitTask(const Task& task) {
+    if (!running_) return false;
+    return scheduler_->submitTask(task);
 }
 
-bool ClusterManager::updateNodeHeartbeat(const std::string& nodeId) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it == workers_.end()) {
-        return false;
-    }
-    
-    it->second.lastHeartbeat = std::chrono::system_clock::now();
-    it->second.status = WorkerStatus::ONLINE;
-    return true;
+bool Engine::cancelTask(const std::string& taskId) {
+    if (!running_) return false;
+    return scheduler_->cancelTask(taskId);
 }
 
-bool ClusterManager::labelNode(const std::string& nodeId, const std::string& key, const std::string& value) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it == workers_.end()) {
-        return false;
-    }
-    
-    it->second.labels[key] = value;
-    return true;
+bool Engine::retryTask(const std::string& taskId) {
+    if (!running_) return false;
+    return scheduler_->retryTask(taskId);
 }
 
-std::vector<Worker> ClusterManager::getWorkers() const {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    std::vector<Worker> result;
-    for (const auto& pair : workers_) {
-        if (pair.second.status == WorkerStatus::ONLINE) {
-            result.push_back(pair.second);
-        }
-    }
-    return result;
+std::vector<Task> Engine::getTasks(TaskStatus status) {
+    if (!running_) return {};
+    return scheduler_->getTasks(status);
 }
 
-std::vector<NodeInfo> ClusterManager::getAllNodes() const {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    std::vector<NodeInfo> result;
-    for (const auto& pair : workers_) {
-        NodeInfo info;
-        info.nodeId = pair.second.id;
-        info.hostname = pair.second.hostname;
-        info.ip = pair.second.ip;
-        info.port = pair.second.port;
-        info.status = pair.second.status == WorkerStatus::ONLINE ? "online" : "offline";
-        info.cpuLoad = pair.second.cpuUsage;
-        info.memoryLoad = pair.second.memoryUsage;
-        info.uptime = pair.second.joinedAt;
-        info.labels = pair.second.labels;
-        result.push_back(info);
-    }
-    return result;
+std::vector<Worker> Engine::getWorkers() {
+    if (!running_) return {};
+    return cluster_->getWorkers();
 }
 
-Worker ClusterManager::getWorker(const std::string& nodeId) const {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it != workers_.end()) {
-        return it->second;
-    }
-    return Worker{};
+std::vector<NodeInfo> Engine::getClusterNodes() {
+    if (!running_) return {};
+    return cluster_->getAllNodes();
 }
 
-ClusterStats ClusterManager::getStats() const {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    ClusterStats stats;
-    stats.totalNodes = workers_.size();
-    stats.onlineNodes = 0;
-    stats.offlineNodes = 0;
-    
-    double totalCpu = 0;
-    double totalMemory = 0;
-    
-    for (const auto& pair : workers_) {
-        if (pair.second.status == WorkerStatus::ONLINE) {
-            stats.onlineNodes++;
-            totalCpu += pair.second.cpuUsage;
-            totalMemory += pair.second.memoryUsage;
-        } else {
-            stats.offlineNodes++;
-        }
-    }
-    
-    stats.totalCpu = totalCpu;
-    stats.totalMemory = totalMemory;
-    stats.avgCpu = stats.onlineNodes > 0 ? totalCpu / stats.onlineNodes : 0;
-    stats.avgMemory = stats.onlineNodes > 0 ? totalMemory / stats.onlineNodes : 0;
-    
-    return stats;
+ClusterStats Engine::getClusterStats() {
+    if (!running_) return ClusterStats{};
+    return cluster_->getStats();
 }
 
-bool ClusterManager::joinNode(const std::string& masterIp, int port) {
-    masterIp_ = masterIp;
-    masterPort_ = port;
-    
-    CURL* curl = curl_easy_init();
-    if (!curl) return false;
-    
-    std::string url = "http://" + masterIp + ":" + std::to_string(port) + "/api/v1/nodes/join";
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_POST, 1L);
-    
-    std::string body = "{\"node_id\":\"" + workers_.begin()->second.id + "\",\"ip\":\"" + 
-                       workers_.begin()->second.ip + "\",\"port\":" + 
-                       std::to_string(workers_.begin()->second.port) + "}";
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
-    
-    CURLcode res = curl_easy_perform(curl);
-    curl_easy_cleanup(curl);
-    
-    return res == CURLE_OK;
+Metrics Engine::getMetrics() {
+    if (!running_) return Metrics{};
+    return metrics_->collect();
 }
 
-bool ClusterManager::executeTaskOnNode(const Task& task, const std::string& nodeId) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it == workers_.end() || it->second.status != WorkerStatus::ONLINE) {
-        return false;
-    }
-    
-    it->second.currentTasks++;
-    it->second.runningTasks.push_back(task.id);
-    nodeTasks_[task.id].push_back(nodeId);
-    
-    return true;
+bool Engine::joinNode(const std::string& masterIp, int port) {
+    if (!running_) return false;
+    return cluster_->joinNode(masterIp, port);
 }
 
-bool ClusterManager::killTask(const std::string& taskId, const std::string& nodeId) {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto it = workers_.find(nodeId);
-    if (it == workers_.end()) {
-        return false;
-    }
-    
-    auto& tasks = it->second.runningTasks;
-    for (auto iter = tasks.begin(); iter != tasks.end(); ++iter) {
-        if (*iter == taskId) {
-            tasks.erase(iter);
-            it->second.currentTasks--;
-            return true;
-        }
-    }
-    return false;
+bool Engine::labelNode(const std::string& nodeId, const std::string& key, const std::string& value) {
+    if (!running_) return false;
+    return cluster_->labelNode(nodeId, key, value);
 }
 
-void ClusterManager::setMaster(bool isMaster) {
-    master_ = isMaster;
+void Engine::enableAutoScaling(bool enable) {
+    if (!running_) return;
+    autoScaler_->setEnabled(enable);
 }
 
-bool ClusterManager::isMaster() const {
-    return master_.load();
+void Engine::enableFaultTolerance(bool enable) {
+    if (!running_) return;
+    faultTolerance_->setEnabled(enable);
 }
 
-void ClusterManager::heartbeatLoop() {
+std::string Engine::getVersion() {
+    return "1.0.0";
+}
+
+EventBus& Engine::getEventBus() {
+    return *eventBus_;
+}
+
+SharedMemory& Engine::getSharedMemory() {
+    return *shm_;
+}
+
+WebSocketServer& Engine::getWebSocketServer() {
+    return *ws_;
+}
+
+void Engine::monitorLoop() {
     while (running_) {
-        std::this_thread::sleep_for(std::chrono::seconds(heartbeatInterval_));
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        processEvents();
+        metrics_->update();
         
-        checkNodeHealth();
+        auto stats = cluster_->getStats();
+        shm_->write("cluster_stats", &stats, sizeof(stats));
         
-        if (master_) {
-            broadcastNodeStatus();
-        }
+        eventBus_->publish(Event{
+            EventType::METRICS_UPDATE,
+            "system",
+            "Cluster metrics updated",
+            std::chrono::system_clock::now()
+        });
     }
 }
 
-void ClusterManager::checkNodeHealth() {
-    std::lock_guard<std::mutex> lock(clusterMutex_);
-    
-    auto now = std::chrono::system_clock::now();
-    for (auto& pair : workers_) {
-        auto diff = std::chrono::duration_cast<std::chrono::seconds>(
-            now - pair.second.lastHeartbeat).count();
-        if (diff > heartbeatInterval_ * 3) {
-            pair.second.status = WorkerStatus::OFFLINE;
-        }
+void Engine::processEvents() {
+    auto events = eventBus_->consume();
+    for (const auto& event : events) {
+        ws_->broadcast(event.toJson());
+        shm_->write("latest_event", &event, sizeof(event));
     }
 }
 
-void ClusterManager::broadcastNodeStatus() {
-}
-
-}
+} 

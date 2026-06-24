@@ -6,9 +6,10 @@
 #include <functional>
 #include <thread>
 #include <mutex>
-#include <unordered_set>
+#include <set>
 #include <websocketpp/config/asio_no_tls.hpp>
 #include <websocketpp/server.hpp>
+#include <nlohmann/json.hpp>
 
 namespace agenx {
 
@@ -31,12 +32,12 @@ public:
     
     bool isRunning() const;
     int getPort() const;
-    size_t getConnectionCount() const;
+    size_t getConnectionCount();
     
 private:
     WebSocketServerType server_;
-    std::unordered_set<websocketpp::connection_hdl, std::hash<websocketpp::connection_hdl>> connections_;
-    std::mutex connectionMutex_;
+    std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>> connections_;
+    mutable std::mutex connectionMutex_;
     std::thread serverThread_;
     std::atomic<bool> running_{false};
     int port_{8081};
@@ -53,6 +54,6 @@ private:
     std::string getConnectionId(websocketpp::connection_hdl hdl);
 };
 
-}
+} 
 
 #endif

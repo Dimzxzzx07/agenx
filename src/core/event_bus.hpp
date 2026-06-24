@@ -9,6 +9,8 @@
 #include <atomic>
 #include <functional>
 #include <chrono>
+#include <thread>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 
 namespace agenx {
@@ -87,15 +89,17 @@ public:
     std::vector<Event> consume();
     std::vector<Event> consume(size_t maxCount);
     
-    void subscribe(std::function<void(const Event&)> callback);
-    void unsubscribe(std::function<void(const Event&)> callback);
+    using CallbackId = size_t;
+    CallbackId subscribe(std::function<void(const Event&)> callback);
+    void unsubscribe(CallbackId id);
     
     size_t getQueueSize() const;
     void clear();
     
 private:
     std::queue<Event> eventQueue_;
-    std::vector<std::function<void(const Event&)>> subscribers_;
+    std::unordered_map<CallbackId, std::function<void(const Event&)>> subscribers_;
+    CallbackId nextId_{0};
     mutable std::mutex eventMutex_;
     std::condition_variable cv_;
     std::atomic<bool> running_{false};
@@ -104,6 +108,6 @@ private:
     void workerLoop();
 };
 
-}
+} 
 
 #endif

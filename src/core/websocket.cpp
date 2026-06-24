@@ -1,5 +1,4 @@
 #include "websocket.hpp"
-#include <nlohmann/json.hpp>
 #include <iostream>
 
 namespace agenx {
@@ -77,7 +76,7 @@ int WebSocketServer::getPort() const {
     return port_;
 }
 
-size_t WebSocketServer::getConnectionCount() const {
+size_t WebSocketServer::getConnectionCount() {
     std::lock_guard<std::mutex> lock(connectionMutex_);
     return connections_.size();
 }
@@ -111,4 +110,4 @@ std::string WebSocketServer::getConnectionId(websocketpp::connection_hdl hdl) {
     return std::to_string(reinterpret_cast<uintptr_t>(con.get()));
 }
 
-}
+} 

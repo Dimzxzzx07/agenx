@@ -49,17 +49,16 @@ std::vector<Event> EventBus::consume(size_t maxCount) {
     return result;
 }
 
-void EventBus::subscribe(std::function<void(const Event&)> callback) {
+EventBus::CallbackId EventBus::subscribe(std::function<void(const Event&)> callback) {
     std::lock_guard<std::mutex> lock(eventMutex_);
-    subscribers_.push_back(callback);
+    auto id = nextId_++;
+    subscribers_[id] = std::move(callback);
+    return id;
 }
 
-void EventBus::unsubscribe(std::function<void(const Event&)> callback) {
+void EventBus::unsubscribe(CallbackId id) {
     std::lock_guard<std::mutex> lock(eventMutex_);
-    auto it = std::find(subscribers_.begin(), subscribers_.end(), callback);
-    if (it != subscribers_.end()) {
-        subscribers_.erase(it);
-    }
+    subscribers_.erase(id);
 }
 
 size_t EventBus::getQueueSize() const {
@@ -86,11 +85,14 @@ void EventBus::workerLoop() {
         if (!eventQueue_.empty()) {
             Event event = eventQueue_.front();
             eventQueue_.pop();
+            
+            
+            auto subscribers_copy = subscribers_;
             lock.unlock();
             
-            for (const auto& callback : subscribers_) {
+            for (const auto& pair : subscribers_copy) {
                 try {
-                    callback(event);
+                    pair.second(event);
                 } catch (const std::exception& e) {
                     std::cerr << "Event callback error: " << e.what() << std::endl;
                 }
@@ -100,4 +102,4 @@ void EventBus::workerLoop() {
     }
 }
 
-}
+} 

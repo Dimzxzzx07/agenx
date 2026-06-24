@@ -12,7 +12,7 @@ bool FaultTolerance::initialize(ClusterManager* cluster, Scheduler* scheduler, E
     
     monitorThread_ = std::thread(&FaultTolerance::monitorLoop, this);
     
-    eventBus_->subscribe([this](const Event& event) {
+    auto cb = eventBus_->subscribe([this](const Event& event) {
         if (event.type == EventType::NODE_LEAVE || event.type == EventType::NODE_HEALTH_CHANGE) {
             if (enabled_) {
                 handleNodeFailure(event.source);
@@ -123,4 +123,4 @@ void FaultTolerance::restartTasks(const std::vector<std::string>& tasks) {
     }
 }
 
-}
+} 

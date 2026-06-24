@@ -44,7 +44,7 @@ private:
     std::queue<std::string> retryQueue_;
     std::map<std::string, std::vector<std::string>> dependencies_;
     
-    std::mutex schedulerMutex_;
+    mutable std::mutex schedulerMutex_;
     std::condition_variable cv_;
     std::atomic<bool> running_{false};
     std::thread dispatchThread_;

@@ -120,4 +120,4 @@ void AutoScaler::terminateNode(const std::string& nodeId) {
     cluster_->unregisterNode(nodeId);
 }
 
-}
+} 

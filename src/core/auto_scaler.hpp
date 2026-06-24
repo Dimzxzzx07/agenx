@@ -47,7 +47,7 @@ private:
     
     std::atomic<bool> running_{false};
     std::atomic<bool> enabled_{true};
-    std::mutex scalerMutex_;
+    mutable std::mutex scalerMutex_;
     std::thread scalerThread_;
     std::chrono::system_clock::time_point lastScaleUp_;
     std::chrono::system_clock::time_point lastScaleDown_;

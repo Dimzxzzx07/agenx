@@ -34,7 +34,7 @@ private:
     
     std::atomic<bool> running_{false};
     std::atomic<bool> enabled_{true};
-    std::mutex ftMutex_;
+    mutable std::mutex ftMutex_;
     std::thread monitorThread_;
     std::string strategy_ = "migrate";
     

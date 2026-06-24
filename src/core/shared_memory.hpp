@@ -39,7 +39,7 @@ private:
     size_t shmSize_{0};
     int shmFd_{-1};
     std::unordered_map<std::string, size_t> offsets_;
-    std::mutex shmMutex_;
+    mutable std::mutex shmMutex_;
     size_t currentOffset_{0};
     
     struct Header {

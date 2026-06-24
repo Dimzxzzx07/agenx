@@ -255,9 +255,9 @@ void ClusterManager::checkNodeHealth() {
 }
 
 void ClusterManager::broadcastNodeStatus() {
-    // Placeholder: could send status to all nodes via WebSocket or HTTP
-    // For now, just log
-    // std::cout << "Broadcasting node status..." << std::endl;
+    
+    
+    
 }
 
 }
